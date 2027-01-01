@@ -61,6 +61,11 @@ const db = {
   }
 };
 
+// ─── فتح مجاني مؤقت لكل الأقسام ─────────────────────────────────────────────
+// ينتهي تلقائياً عند منتصف ليل 31 كانون الثاني 2027 بتوقيت دمشق
+const FREE_UNTIL = new Date('2027-02-01T00:00:00+03:00');
+const isFreePeriod = () => Date.now() < FREE_UNTIL.getTime();
+
 // ─── Session Helper ──────────────────────────────────────────────────────────
 const session = {
   get() {
@@ -74,15 +79,17 @@ const session = {
     localStorage.removeItem('currentUser');
   },
   isLoggedIn() {
-    return !!this.get();
+    const u = this.get();
+    return !!u && !u.guest;
   },
   isAdmin() {
     return this.get()?.is_admin === true;
   },
   // فحص انتهاء الاشتراك
   async isSubscribed() {
+    if (isFreePeriod()) return true;
     const user = this.get();
-    if (!user) return false;
+    if (!user || user.guest) return false;
     if (user.is_admin) return true;
     try {
       const subs = await db.select('subscriptions', `?user_id=eq.${user.id}&active=eq.true`);
@@ -97,6 +104,26 @@ const session = {
     } catch { return false; }
   }
 };
+
+// ─── الزائر أثناء الفترة المجانية ───────────────────────────────────────────
+// صفحات المحتوى تشترط وجود currentUser، فنضع "زائراً" مؤقتاً ونحذفه بعد انتهاء المدة
+(function () {
+  try {
+    const u = session.get();
+    if (isFreePeriod() && !u) session.set({ guest: true, is_admin: false });
+    else if (!isFreePeriod() && u && u.guest) session.clear();
+  } catch (e) {}
+})();
+
+// ─── شريط الإعلان في الصفحة الرئيسية ────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', function () {
+  if (!isFreePeriod() || !/(^\/|\/index\.html)$/.test(location.pathname)) return;
+  const bar = document.createElement('div');
+  bar.dir = 'rtl';
+  bar.textContent = '🎁 بمناسبة العام الجديد: جميع أقسام CardioArab مفتوحة مجاناً حتى 31 كانون الثاني 2027';
+  bar.style.cssText = 'background:#7c3aed;color:#fff;text-align:center;padding:10px 56px;font-weight:700;';
+  document.body.prepend(bar);
+});
 
 // ─── Device Helper (لتقييد الحساب بجهاز واحد) ──────────────────────────────
 const device = {
